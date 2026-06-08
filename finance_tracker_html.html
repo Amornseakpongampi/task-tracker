@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Finance & Accounting Task Tracker</title>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f5f5f0; color: #1a1a1a; min-height: 100vh; padding: 1rem; }
+  input, select, textarea, button { font-family: inherit; }
+  input, select, textarea { padding: 6px 10px; border-radius: 6px; border: 0.5px solid #ccc; background: #fff; color: #1a1a1a; font-size: 13px; width: 100%; }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: #888; }
+  button { cursor: pointer; }
+  .overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.35); display: flex; align-items: center; justify-content: center; z-index: 100; }
+  .modal { background: #fff; border-radius: 12px; border: 0.5px solid #ccc; padding: 1.25rem 1.5rem; width: 420px; max-width: 95vw; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect } = React;
+
+const CATEGORIES = ["AR","AP","Tax","Consolidation","Reporting","Audit","MD&A","General"];
+const STATUSES = ["Not Started","In Progress","Review","Done"];
+const PRIORITIES = ["Low","Medium","High","Critical"];
+const CYCLES = ["Monthly Close","Quarterly Report","Annual Audit","Tax Filing","Ad Hoc"];
+
+const STATUS_COLORS = {
+  "Not Started": { bg:"#F1EFE8", text:"#5F5E5A", border:"#B4B2A9" },
+  "In Progress":  { bg:"#E6F1FB", text:"#185FA5", border:"#85B7EB" },
+  "Review":       { bg:"#FAEEDA", text:"#854F0B", border:"#EF9F27" },
+  "Done":         { bg:"#EAF3DE", text:"#3B6D11", border:"#97C459" },
+};
+const PRIORITY_COLORS = {
+  "Low":      { bg:"#F1EFE8", text:"#5F5E5A" },
+  "Medium":   { bg:"#E6F1FB", text:"#185FA5" },
+  "High":     { bg:"#FAEEDA", text:"#854F0B" },
+  "Critical": { bg:"#FCEBEB", text:"#A32D2D" },
+};
+const CAT_COLORS = {
+  "AR":"#178FA5","AP":"#534AB7","Tax":"#993C1D","Consolidation":"#3B6D11",
+  "Reporting":"#185FA5","Audit":"#D4537E","MD&A":"#854F0B","General":"#5F5E5A"
+};
+
+const today = new Date().toISOString().split("T")[0];
+const defaultTasks = [
+  { id:1, title:"Prepare VAT Return Q2", category:"Tax", status:"In Progress", priority:"High", cycle:"Tax Filing", due:"2026-06-15", assignee:"AP Team", notes:"" },
+  { id:2, title:"AR Aging Analysis – May", category:"AR", status:"Done", priority:"Medium", cycle:"Monthly Close", due:"2026-06-05", assignee:"Finance", notes:"" },
+  { id:3, title:"1Q26 MD&A Thai Translation", category:"MD&A", status:"Review", priority:"High", cycle:"Quarterly Report", due:"2026-06-10", assignee:"AP", notes:"" },
+  { id:4, title:"WHT Filing June", category:"Tax", status:"Not Started", priority:"Critical", cycle:"Tax Filing", due:"2026-06-07", assignee:"AP Team", notes:"" },
+  { id:5, title:"Audit Committee PPTX", category:"Audit", status:"In Progress", priority:"High", cycle:"Quarterly Report", due:"2026-06-20", assignee:"AP", notes:"" },
+];
+let nextId = 10;
+
+function App() {
+  const [tasks, setTasks] = useState(defaultTasks);
+  const [filterStatus, setFilterStatus] = useState("All");
+  const [filterCat, setFilterCat] = useState("All");
+  const [filterCycle, setFilterCycle] = useState("All");
+  const [showForm, setShowForm] = useState(false);
+  const [editTask, setEditTask] = useState(null);
+  const [form, setForm] = useState({ title:"", category:"AR", status:"Not Started", priority:"Medium", cycle:"Monthly Close", due:"", assignee:"", notes:"" });
+  const [search, setSearch] = useState("");
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("fin_tasks_v1");
+      if (saved) { const d = JSON.parse(saved); setTasks(d.tasks); nextId = d.nextId || 10; }
+    } catch {}
+  }, []);
+
+  const save = (t) => {
+    try { localStorage.setItem("fin_tasks_v1", JSON.stringify({ tasks: t, nextId })); } catch {}
+  };
+
+  const filtered = tasks.filter(t =>
+    (filterStatus === "All" || t.status === filterStatus) &&
+    (filterCat === "All" || t.category === filterCat) &&
+    (filterCycle === "All" || t.cycle === filterCycle) &&
+    (search === "" || t.title.toLowerCase().includes(search.toLowerCase()) || t.assignee.toLowerCase().includes(search.toLowerCase()))
+  );
+
+  const stats = {
+    total: tasks.length,
+    done: tasks.filter(t => t.status === "Done").length,
+    overdue: tasks.filter(t => t.due && t.due < today && t.status !== "Done").length,
+    critical: tasks.filter(t => t.priority === "Critical" && t.status !== "Done").length,
+  };
+  const pct = stats.total ? Math.round((stats.done / stats.total) * 100) : 0;
+
+  const openAdd = () => { setEditTask(null); setForm({ title:"", category:"AR", status:"Not Started", priority:"Medium", cycle:"Monthly Close", due:"", assignee:"", notes:"" }); setShowForm(true); };
+  const openEdit = (t) => { setEditTask(t.id); setForm({...t}); setShowForm(true); };
+  const closeForm = () => { setShowForm(false); setEditTask(null); };
+
+  const submitForm = () => {
+    if (!form.title.trim()) return;
+    let updated;
+    if (editTask) {
+      updated = tasks.map(t => t.id === editTask ? {...form, id: editTask} : t);
+    } else {
+      updated = [...tasks, {...form, id: nextId++}];
+    }
+    setTasks(updated); save(updated); closeForm();
+  };
+
+  const updateStatus = (id, status) => {
+    const updated = tasks.map(t => t.id === id ? {...t, status} : t);
+    setTasks(updated); save(updated);
+  };
+
+  const deleteTask = (id) => {
+    const updated = tasks.filter(t => t.id !== id);
+    setTasks(updated); save(updated);
+  };
+
+  const isOverdue = (t) => t.due && t.due < today && t.status !== "Done";
+
+  const inp = { padding:"6px 10px", borderRadius:6, border:"0.5px solid #ccc", background:"#fff", color:"#1a1a1a", fontSize:13, width:"100%" };
+
+  return (
+    <div style={{ maxWidth:780, margin:"0 auto", padding:"0.5rem 0" }}>
+      <h1 style={{ fontSize:18, fontWeight:500, marginBottom:14, color:"#1a1a1a" }}>
+        Finance & Accounting Task Tracker
+      </h1>
+
+      {/* Stats */}
+      <div style={{ display:"grid", gridTemplateColumns:"repeat(4,1fr)", gap:10, marginBottom:14 }}>
+        {[
+          { label:"Total tasks", val:stats.total },
+          { label:"Completed", val:`${stats.done} (${pct}%)`, color:"#3B6D11" },
+          { label:"Overdue", val:stats.overdue, color: stats.overdue ? "#A32D2D" : "#1a1a1a" },
+          { label:"Critical open", val:stats.critical, color: stats.critical ? "#854F0B" : "#1a1a1a" },
+        ].map((s,i) => (
+          <div key={i} style={{ background:"#eee", borderRadius:8, padding:"10px 14px" }}>
+            <div style={{ fontSize:12, color:"#666", marginBottom:4 }}>{s.label}</div>
+            <div style={{ fontSize:20, fontWeight:500, color: s.color || "#1a1a1a" }}>{s.val}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Progress bar */}
+      <div style={{ height:4, background:"#ddd", borderRadius:4, overflow:"hidden", marginBottom:14 }}>
+        <div style={{ height:"100%", width:`${pct}%`, background:"#1D9E75", borderRadius:4, transition:"width 0.4s" }} />
+      </div>
+
+      {/* Toolbar */}
+      <div style={{ display:"flex", gap:8, marginBottom:12, flexWrap:"wrap", alignItems:"center" }}>
+        <input placeholder="Search…" value={search} onChange={e=>setSearch(e.target.value)} style={{ ...inp, flex:1, minWidth:120 }} />
+        <select value={filterStatus} onChange={e=>setFilterStatus(e.target.value)} style={{ ...inp, width:120 }}>
+          <option>All</option>{STATUSES.map(s=><option key={s}>{s}</option>)}
+        </select>
+        <select value={filterCat} onChange={e=>setFilterCat(e.target.value)} style={{ ...inp, width:110 }}>
+          <option>All</option>{CATEGORIES.map(c=><option key={c}>{c}</option>)}
+        </select>
+        <select value={filterCycle} onChange={e=>setFilterCycle(e.target.value)} style={{ ...inp, width:140 }}>
+          <option>All</option>{CYCLES.map(c=><option key={c}>{c}</option>)}
+        </select>
+        <button onClick={openAdd} style={{ padding:"6px 14px", borderRadius:6, border:"0.5px solid #ccc", background:"#fff", fontSize:13, whiteSpace:"nowrap" }}>
+          + Add task
+        </button>
+      </div>
+
+      {/* Task list */}
+      <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
+        {filtered.length === 0 && (
+          <div style={{ textAlign:"center", color:"#999", padding:"2rem", fontSize:14 }}>No tasks found.</div>
+        )}
+        {filtered.map(t => {
+          const sc = STATUS_COLORS[t.status];
+          const pc = PRIORITY_COLORS[t.priority];
+          const ov = isOverdue(t);
+          return (
+            <div key={t.id} style={{ background:"#fff", border: ov ? "0.5px solid #F09595" : "0.5px solid #ddd", borderRadius:10, padding:"10px 14px", display:"flex", gap:12, alignItems:"flex-start" }}>
+              <div style={{ flex:1, minWidth:0 }}>
+                <div style={{ display:"flex", gap:6, flexWrap:"wrap", alignItems:"center", marginBottom:5 }}>
+                  <span style={{ fontSize:13, fontWeight:500 }}>{t.title}</span>
+                  {ov && <span style={{ fontSize:11, background:"#FCEBEB", color:"#A32D2D", borderRadius:5, padding:"1px 7px" }}>Overdue</span>}
+                </div>
+                <div style={{ display:"flex", gap:6, flexWrap:"wrap", alignItems:"center" }}>
+                  <span style={{ fontSize:11, borderRadius:5, padding:"2px 8px", background:pc.bg, color:pc.text }}>{t.priority}</span>
+                  <span style={{ fontSize:11, borderRadius:5, padding:"2px 8px", background:sc.bg, color:sc.text, border:`0.5px solid ${sc.border}` }}>{t.status}</span>
+                  <span style={{ fontSize:11, borderRadius:5, padding:"2px 8px", background:"#f5f5f0", color: CAT_COLORS[t.category] || "#666", fontWeight:500 }}>{t.category}</span>
+                  <span style={{ fontSize:11, color:"#999" }}>{t.cycle}</span>
+                  {t.due && <span style={{ fontSize:11, color: ov ? "#A32D2D" : "#666" }}>📅 {t.due}</span>}
+                  {t.assignee && <span style={{ fontSize:11, color:"#999" }}>👤 {t.assignee}</span>}
+                </div>
+              </div>
+              <div style={{ display:"flex", gap:5, alignItems:"center", flexShrink:0 }}>
+                <select value={t.status} onChange={e=>updateStatus(t.id, e.target.value)} style={{ ...inp, width:110, fontSize:11 }}>
+                  {STATUSES.map(s=><option key={s}>{s}</option>)}
+                </select>
+                <button onClick={()=>openEdit(t)} style={{ background:"none", border:"none", fontSize:16, padding:"2px 4px", color:"#555" }} title="Edit">✏️</button>
+                <button onClick={()=>deleteTask(t.id)} style={{ background:"none", border:"none", fontSize:16, padding:"2px 4px", color:"#E24B4A" }} title="Delete">🗑️</button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Modal */}
+      {showForm && (
+        <div className="overlay" onClick={closeForm}>
+          <div className="modal" onClick={e=>e.stopPropagation()}>
+            <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:14 }}>
+              <span style={{ fontWeight:500, fontSize:15 }}>{editTask ? "Edit task" : "New task"}</span>
+              <button onClick={closeForm} style={{ background:"none", border:"none", fontSize:18, color:"#666" }}>✕</button>
+            </div>
+            <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
+              <div>
+                <div style={{ fontSize:12, color:"#666", marginBottom:3 }}>Title *</div>
+                <input style={inp} value={form.title} onChange={e=>setForm({...form,title:e.target.value})} placeholder="Task name" />
+              </div>
+              <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10 }}>
+                <div><div style={{ fontSize:12, color:"#666", marginBottom:3 }}>Category</div>
+                  <select style={inp} value={form.category} onChange={e=>setForm({...form,category:e.target.value})}>{CATEGORIES.map(c=><option key={c}>{c}</option>)}</select></div>
+                <div><div style={{ fontSize:12, color:"#666", marginBottom:3 }}>Cycle</div>
+                  <select style={inp} value={form.cycle} onChange={e=>setForm({...form,cycle:e.target.value})}>{CYCLES.map(c=><option key={c}>{c}</option>)}</select></div>
+                <div><div style={{ fontSize:12, color:"#666", marginBottom:3 }}>Status</div>
+                  <select style={inp} value={form.status} onChange={e=>setForm({...form,status:e.target.value})}>{STATUSES.map(s=><option key={s}>{s}</option>)}</select></div>
+                <div><div style={{ fontSize:12, color:"#666", marginBottom:3 }}>Priority</div>
+                  <select style={inp} value={form.priority} onChange={e=>setForm({...form,priority:e.target.value})}>{PRIORITIES.map(p=><option key={p}>{p}</option>)}</select></div>
+                <div><div style={{ fontSize:12, color:"#666", marginBottom:3 }}>Due date</div>
+                  <input type="date" style={inp} value={form.due} onChange={e=>setForm({...form,due:e.target.value})} /></div>
+                <div><div style={{ fontSize:12, color:"#666", marginBottom:3 }}>Assignee</div>
+                  <input style={inp} value={form.assignee} onChange={e=>setForm({...form,assignee:e.target.value})} placeholder="Name or team" /></div>
+              </div>
+              <div><div style={{ fontSize:12, color:"#666", marginBottom:3 }}>Notes</div>
+                <textarea style={{ ...inp, minHeight:56, resize:"vertical" }} value={form.notes} onChange={e=>setForm({...form,notes:e.target.value})} placeholder="Optional notes…" /></div>
+              <button onClick={submitForm} style={{ padding:"8px", borderRadius:8, border:"0.5px solid #ccc", background:"#f5f5f0", fontSize:13, fontWeight:500 }}>
+                {editTask ? "Save changes" : "Add task"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
